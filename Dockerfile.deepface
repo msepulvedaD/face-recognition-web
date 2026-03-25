@@ -1,0 +1,17 @@
+FROM serengil/deepface:latest
+
+ARG DEEPFACE_INSECURE_SSL=0
+ARG PRELOAD_MODELS=1
+
+ENV DEEPFACE_INSECURE_SSL=${DEEPFACE_INSECURE_SSL}
+ENV PRELOAD_FACE_RECOGNITION_MODELS=Facenet
+ENV PRELOAD_FACIAL_ATTRIBUTE_MODELS=Age,Gender,Emotion,Race
+ENV PRELOAD_FACE_DETECTOR_MODELS=
+
+COPY docker/deepface/sitecustomize.py /usr/local/lib/python3.8/site-packages/sitecustomize.py
+COPY docker/deepface/preload_models.py /app/preload_models.py
+COPY docker/deepface/entrypoint.sh /entrypoint.sh
+
+RUN if [ "$PRELOAD_MODELS" = "1" ]; then python /app/preload_models.py; fi
+
+ENTRYPOINT ["sh", "/entrypoint.sh"]

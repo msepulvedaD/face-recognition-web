@@ -1,0 +1,39 @@
+services:
+  deepface:
+    build:
+      context: .
+      dockerfile: Dockerfile.deepface
+      args:
+        DEEPFACE_INSECURE_SSL: "1"
+        PRELOAD_MODELS: "0"
+    container_name: deepface
+    ports:
+      - "5005:5000"
+    environment:
+      - CUDA_VISIBLE_DEVICES=-1
+      - DEEPFACE_INSECURE_SSL=1
+      - PYTHONWARNINGS=ignore:Unverified HTTPS request
+      - PORT=5000
+    volumes:
+      - deepface_weights:/root/.deepface
+
+  deepface-react-ui:
+    build:
+      context: .
+      target: dev
+      args:
+        NPM_STRICT_SSL: "false"
+    container_name: deepface_react_ui_container
+    environment:
+      - CHOKIDAR_USEPOLLING=true
+      - WATCHPACK_POLLING=true
+    ports:
+      - "3000:3000"
+    depends_on:
+      - deepface
+    volumes:
+      - .:/app
+      - /app/node_modules
+
+volumes:
+  deepface_weights:
