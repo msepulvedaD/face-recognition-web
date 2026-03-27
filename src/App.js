@@ -1,6 +1,41 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { appConfig, getFacialDb } from './config';
 
+const genderLabels = {
+  female: 'mujer',
+  man: 'hombre',
+  male: 'hombre',
+  woman: 'mujer',
+};
+
+const emotionLabels = {
+  angry: 'enojo',
+  disgust: 'desagrado',
+  fear: 'miedo',
+  happy: 'alegría',
+  neutral: 'neutral',
+  sad: 'tristeza',
+  surprise: 'sorpresa',
+};
+
+const raceLabels = {
+  asian: 'asiático',
+  black: 'afrodescendiente',
+  indian: 'india descendiente',
+  'latino hispanic': 'latino',
+  'middle eastern': 'medioriental',
+  white: 'tez clara',
+};
+
+function translateLabel(labels, value) {
+  if (!value) {
+    return null;
+  }
+
+  const normalizedValue = String(value).trim().toLowerCase();
+  return labels[normalizedValue] || value;
+}
+
 function App() {
   const facialRecognitionModel = appConfig.REACT_APP_FACE_RECOGNITION_MODEL || 'Facenet';
   const faceDetector = appConfig.REACT_APP_DETECTOR_BACKEND || 'opencv';
@@ -16,8 +51,90 @@ function App() {
   const [isAnalyzed, setIsAnalyzed] = useState(null);
   const [analysis, setAnalysis] = useState([]);
   const [cameraError, setCameraError] = useState(null);
+  const [pendingAction, setPendingAction] = useState(null);
 
   const facialDb = useMemo(() => getFacialDb(), []);
+  const hasReferenceFaces = Object.keys(facialDb).length > 0;
+  const logoSrc = `${process.env.PUBLIC_URL || ''}/logo-dimacofi.png`;
+  const isProcessing = pendingAction !== null;
+  const pendingStatusLabel =
+    pendingAction === 'verify'
+      ? 'Verificando identidad'
+      : pendingAction === 'analyze'
+        ? 'Analizando rostro'
+        : null;
+
+  const systemNotices = useMemo(() => {
+    const nextNotices = [];
+
+    if (!serviceEndpoint) {
+      nextNotices.push('Falta configurar el endpoint del backend.');
+    }
+
+    if (cameraError) {
+      nextNotices.push(cameraError);
+    }
+
+    if (!hasReferenceFaces) {
+      nextNotices.push('No hay rostros de referencia configurados.');
+    }
+
+    return nextNotices;
+  }, [cameraError, hasReferenceFaces, serviceEndpoint]);
+
+  const resultCard = useMemo(() => {
+    if (pendingAction === 'verify') {
+      return {
+        badge: 'Verificando...',
+        description: 'Estamos comparando el rostro con los registros disponibles.',
+        headline: 'Verificación en curso',
+        tone: 'loading',
+      };
+    }
+
+    if (pendingAction === 'analyze') {
+      return {
+        badge: 'Analizando...',
+        description: 'Estamos estimando los atributos del rostro capturado.',
+        headline: 'Análisis en curso',
+        tone: 'loading',
+      };
+    }
+
+    if (isVerified === true) {
+      return {
+        badge: 'Verificación exitosa',
+        description: 'El rostro coincide con uno de los registros disponibles.',
+        headline: identity ? `Bienvenido, ${identity}` : 'Identidad verificada',
+        tone: 'success',
+      };
+    }
+
+    if (isVerified === false) {
+      return {
+        badge: 'Verificación fallida',
+        description: 'No se encontró coincidencia con los registros configurados.',
+        headline: 'Rostro no verificado',
+        tone: 'danger',
+      };
+    }
+
+    if (isAnalyzed === true && analysis.length > 0) {
+      return {
+        badge: 'Análisis completado',
+        description: 'Se muestran los atributos estimados detectados en la captura.',
+        headline: 'Análisis facial generado',
+        tone: 'info',
+      };
+    }
+
+    return {
+      badge: 'Listo para capturar',
+      description: 'Centra el rostro en cámara y usa una de las acciones disponibles.',
+      headline: 'Kiosco preparado',
+      tone: 'neutral',
+    };
+  }, [analysis, identity, isAnalyzed, isVerified, pendingAction]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -30,7 +147,7 @@ function App() {
     const getVideo = async () => {
       try {
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          setCameraError('Webcam is not available in this browser.');
+          setCameraError('La cámara web no está disponible en este navegador.');
           return;
         }
 
@@ -39,8 +156,8 @@ function App() {
         await video.play();
         setCameraError(null);
       } catch (err) {
-        setCameraError('Error accessing webcam. Check browser permissions.');
-        console.error('Error accessing webcam: ', err);
+        setCameraError('Error al acceder a la cámara. Revisa los permisos del navegador.');
+        console.error('Error al acceder a la cámara:', err);
       }
     };
 
@@ -54,11 +171,13 @@ function App() {
   }, []);
 
   const captureImage = (task) => {
+    setPendingAction(task);
     setIsVerified(null);
     setIdentity(null);
 
     if (!serviceEndpoint) {
-      console.error('REACT_APP_SERVICE_ENDPOINT is missing.');
+      console.error('Falta REACT_APP_SERVICE_ENDPOINT.');
+      setPendingAction(null);
       return;
     }
 
@@ -66,6 +185,7 @@ function App() {
     const canvas = canvasRef.current;
 
     if (!video || !canvas || !video.videoWidth || !video.videoHeight) {
+      setPendingAction(null);
       return;
     }
 
@@ -79,6 +199,7 @@ function App() {
     const nextBase64Image = canvas.toDataURL('image/png');
 
     if (!nextBase64Image) {
+      setPendingAction(null);
       return;
     }
 
@@ -89,12 +210,15 @@ function App() {
 
     if (task === 'analyze') {
       analyze(nextBase64Image);
+      return;
     }
+
+    setPendingAction(null);
   };
 
   const verify = async (capturedImage) => {
     try {
-      if (Object.keys(facialDb).length === 0) {
+      if (!hasReferenceFaces) {
         setIsVerified(false);
         return;
       }
@@ -144,7 +268,9 @@ function App() {
         setIsVerified(false);
       }
     } catch (error) {
-      console.error('Exception while verifying image:', error);
+      console.error('Excepción al verificar la imagen:', error);
+    } finally {
+      setPendingAction(null);
     }
   };
 
@@ -177,7 +303,14 @@ function App() {
       }
 
       for (const instance of data.results) {
-        const summary = `${instance.age} years old ${instance.dominant_race} ${instance.dominant_gender} with ${instance.dominant_emotion} mood.`;
+        const summaryParts = [
+          instance.age !== undefined ? `${Math.round(instance.age)} años aprox.` : null,
+          instance.dominant_race ? `perfil ${translateLabel(raceLabels, instance.dominant_race)}` : null,
+          instance.dominant_gender ? `género ${translateLabel(genderLabels, instance.dominant_gender)}` : null,
+          instance.dominant_emotion ? `emoción ${translateLabel(emotionLabels, instance.dominant_emotion)}` : null,
+        ].filter(Boolean);
+        const summary = summaryParts.join(' | ');
+
         console.log(summary);
         result.push(summary);
       }
@@ -188,41 +321,109 @@ function App() {
         setAnalysis(result);
       }
     } catch (error) {
-      console.error('Exception while analyzing image:', error);
+      console.error('Excepción al analizar la imagen:', error);
+    } finally {
+      setPendingAction(null);
     }
 
     return result;
   };
 
   return (
-    <div
-      className="App"
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        justifyContent: 'center',
-        alignItems: 'center',
-        minHeight: '100vh',
-        textAlign: 'center',
-        backgroundColor: '#282c34',
-        color: 'white',
-      }}
-    >
-      <header className="App-header">
-        <h1>DeepFace React App</h1>
-        {!serviceEndpoint && <p style={{ color: 'orange' }}>Missing backend endpoint configuration.</p>}
-        {cameraError && <p style={{ color: 'orange' }}>{cameraError}</p>}
-        {Object.keys(facialDb).length === 0 && <p style={{ color: 'orange' }}>No reference faces configured.</p>}
-        {isVerified === true && <p style={{ color: 'green' }}>Verified. Welcome {identity}</p>}
-        {isVerified === false && <p style={{ color: 'red' }}>Not Verified</p>}
-        {isAnalyzed === true && <p style={{ color: 'green' }}>{analysis.join()}</p>}
-        <video ref={videoRef} style={{ width: '100%', maxWidth: '500px' }} />
-        <br></br><br></br>
-        <button onClick={() => captureImage('verify')}>Verify</button>
-        <button onClick={() => captureImage('analyze')}>Analyze</button>
-        <br></br><br></br>
-        <canvas ref={canvasRef} style={{ display: 'none' }} />
-      </header>
+    <div className="app-shell">
+      <div className="app-frame">
+        <header className="hero-banner">
+          <div className="brand-block">
+            <img alt="Dimacofi" className="brand-mark" src={logoSrc} />
+
+            <div>
+              <p className="eyebrow">Dimacofi</p>
+              <h1>Kiosko de reconocimiento facial</h1>
+              <p className="hero-copy">Interfaz para verificación y análisis facial.</p>
+            </div>
+          </div>
+        </header>
+
+        <main className="kiosk-board">
+          <section aria-live="polite" className={`result-card result-card--${resultCard.tone}`}>
+            <div className="result-card__header">
+              <div>
+                <p className="section-label">Resultado actual</p>
+                <h2>{resultCard.headline}</h2>
+              </div>
+
+              <span className={`status-chip status-chip--${resultCard.tone}`}>{resultCard.badge}</span>
+            </div>
+
+            <p className="result-description">{resultCard.description}</p>
+
+            {pendingAction === null && isAnalyzed === true && analysis.length > 0 ? (
+              <ul className="analysis-list">
+                {analysis.map((item, index) => (
+                  <li className="analysis-item" key={`${item}-${index}`}>
+                    {item}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+
+            {systemNotices.length > 0 ? (
+              <div className="notice-list">
+                {systemNotices.map((notice, index) => (
+                  <div className="notice-pill" key={`${notice}-${index}`}>
+                    {notice}
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </section>
+
+          <section className="camera-card">
+            <div className="camera-card__header">
+              <div>
+                <p className="section-label">Cámara en vivo</p>
+                <h2>Centra el rostro dentro del encuadre</h2>
+              </div>
+
+              <div className="camera-meta">
+                <span>{facialRecognitionModel}</span>
+                <span>{faceDetector}</span>
+                <span>{distanceMetric}</span>
+              </div>
+            </div>
+
+            <div className="camera-stage">
+              <video className="camera-video" ref={videoRef} muted playsInline />
+
+              {isProcessing ? (
+                <div className="camera-overlay camera-overlay--loading">
+                  <div aria-hidden="true" className="loading-indicator" />
+                  <strong>{pendingStatusLabel}</strong>
+                  <span>Espera un momento mientras procesamos la captura.</span>
+                </div>
+              ) : cameraError ? (
+                <div className="camera-overlay">
+                  <strong>Cámara no disponible</strong>
+                  <span>{cameraError}</span>
+                </div>
+              ) : null}
+            </div>
+
+            <div className="button-row">
+              <button className="primary-button" disabled={isProcessing} onClick={() => captureImage('verify')} type="button">
+                {pendingAction === 'verify' ? 'Verificando...' : 'Verificar'}
+              </button>
+              <button className="secondary-button" disabled={isProcessing} onClick={() => captureImage('analyze')} type="button">
+                {pendingAction === 'analyze' ? 'Analizando...' : 'Analizar'}
+              </button>
+            </div>
+
+            <p className="capture-hint">Si el navegador solicita acceso, autoriza la cámara para continuar.</p>
+
+            <canvas className="hidden-canvas" ref={canvasRef} />
+          </section>
+        </main>
+      </div>
     </div>
   );
 }
