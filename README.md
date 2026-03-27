@@ -1,6 +1,6 @@
 # Face Recognition Web
 
-Frontend en React para verificacion facial y analisis basico usando DeepFace.
+Kiosco web en React para reconocimiento facial.
 
 ## Ejecutar localmente
 
@@ -10,8 +10,8 @@ Frontend en React para verificacion facial y analisis basico usando DeepFace.
 
 ### Pasos
 1. Copia `.env.example` como `.env`.
-2. Edita `.env` y agrega tus usuarios `REACT_APP_USER_*` con imagenes en base64.
-3. Levanta los servicios con:
+2. Configura `REACT_APP_SERVICE_ENDPOINT` y tus usuarios `REACT_APP_USER_*` con imágenes en base64.
+3. Levanta los servicios:
 
 ```sh
 docker compose up --build
@@ -21,23 +21,16 @@ docker compose up --build
 - Frontend: `http://localhost:3000`
 - Backend: `http://localhost:5005`
 
-## Como funciona
+## Funcionalidad
 
-- El frontend abre la camara del navegador.
-- `Verify` toma una captura y la compara contra las imagenes configuradas en `.env`.
-- `Analyze` envia la captura al backend para obtener edad, genero, emocion y raza dominante.
-- El frontend usa `REACT_APP_SERVICE_ENDPOINT` para conectarse al backend.
+- Abre la cámara del navegador y muestra la captura en un layout tipo kiosco.
+- `Verificar` compara la captura contra los registros configurados en `REACT_APP_USER_*`.
+- `Analizar` envía la captura al backend para obtener edad, género, emoción y origen aparente.
+- La interfaz muestra estado de carga mientras el backend responde.
+- La configuración se lee desde variables de entorno y también desde `public/runtime-config.js`.
 
-## Cloud Run
+## Variables principales
 
-Despliega 2 servicios separados desde este mismo repositorio.
-
-### Frontend
-- Usa `Dockerfile`.
-- Sirve la aplicacion web.
-- Lee configuracion por variables de entorno en runtime.
-
-Variables principales:
 - `REACT_APP_SERVICE_ENDPOINT`
 - `REACT_APP_FACE_RECOGNITION_MODEL`
 - `REACT_APP_DETECTOR_BACKEND`
@@ -45,13 +38,9 @@ Variables principales:
 - `REACT_APP_ANTI_SPOOFING`
 - `REACT_APP_USER_*`
 
-### Backend
-- Usa `Dockerfile.deepface`.
-- Expone la API de DeepFace.
+## Despliegue
 
-## Flujo en produccion
+Este repositorio despliega dos servicios separados en Cloud Run:
 
-- El usuario entra al frontend en Cloud Run.
-- El frontend captura la imagen desde la webcam.
-- El frontend envia la imagen al backend DeepFace en Cloud Run.
-- El backend responde con verificacion o analisis.
+- Frontend: usa `Dockerfile` y sirve la aplicación web.
+- Backend: usa `Dockerfile.deepface` y expone la API de DeepFace.
